@@ -24,7 +24,13 @@ public enum ModelFiles {
     /// folder; the files there are checked against the same pins.
     public static var directory: URL {
         if let path = ProcessInfo.processInfo.environment["SOAPCAP_DEIDENTIFY_MODEL"] { return URL(fileURLWithPath: path) }
-        return URL.applicationSupportDirectory.appending(path: "Soapcap/deidentify-model", directoryHint: .isDirectory)
+        return ownDirectory
+    }
+
+    /// The app's own folder, whatever SOAPCAP_DEIDENTIFY_MODEL says: the
+    /// only one Remove deletes.
+    public static var ownDirectory: URL {
+        URL.applicationSupportDirectory.appending(path: "Soapcap/deidentify-model", directoryHint: .isDirectory)
     }
 
     /// Whether SOAPCAP_DEIDENTIFY_MODEL names the folder, in place of the app's own.

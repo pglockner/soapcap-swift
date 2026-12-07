@@ -26,21 +26,28 @@ enum ModelAvailability: Equatable {
     func deidentify(_ text: String, kind: LabeledText.Kind) async throws -> Deidentified
 }
 
-/// De-identifies with the on-device model, loaded on first use and kept.
+/// De-identifies with the on-device model, loaded on first use and kept
+/// while it can be used.
 @MainActor final class ModelDeidentifying: Deidentifying {
-    private let detector: any PIIDetector
+    private let makeDetector: () -> any PIIDetector
+    private var detector: any PIIDetector
     /// Told when the model's files fail their check, so Settings and the
     /// checks screen offer to download them again.
     private let setup: ModelSetup
 
-    init(detector: any PIIDetector = OpenMedDetector(), setup: ModelSetup? = nil) {
-        self.detector = detector
+    init(detector: @autoclosure @escaping () -> any PIIDetector = OpenMedDetector(), setup: ModelSetup? = nil) {
+        makeDetector = detector
+        self.detector = detector()
         self.setup = setup ?? .shared
     }
 
     func refresh() -> ModelAvailability {
         setup.look()
-        return Self.availability(setup.state, wasInstalled: setup.wasInstalled)
+        let availability = Self.availability(setup.state, wasInstalled: setup.wasInstalled)
+        // A model removed, gone or faulty isn't kept in memory: the next
+        // one is loaded afresh from the files then in place.
+        if availability != .ready { detector = makeDetector() }
+        return availability
     }
 
     /// A model that fails its check says so whenever it is wanted. One that
@@ -80,7 +87,7 @@ enum ModelAvailability: Equatable {
 
     typealias Download = @Sendable (_ progress: @escaping @Sendable (String, Double) -> Void) async throws -> Void
 
-    static let shared = ModelSetup(defaults: .standard)
+    static let shared = ModelSetup(defaults: .standard, delete: { try FileManager.default.removeItem(at: ModelFiles.ownDirectory) })
 
     @Published private(set) var state: State
     /// Whether the model was ever downloaded or found working on this Mac,
@@ -94,19 +101,22 @@ enum ModelAvailability: Equatable {
     private let verify: @Sendable () throws -> Void
     private let presence: () -> ModelFiles.Presence
     private let defaults: UserDefaults
+    private let delete: () throws -> Void
 
     /// `presence` is the quick look the state starts from; `verified()`
     /// checks the files themselves. `defaults` holds whether the model was
-    /// installed: the app's own settings, or a stand-in in tests.
+    /// installed, and `delete` removes it: the app's own settings and
+    /// folder, or stand-ins in tests and previews, so neither has a default.
     init(download: @escaping Download = { try await ModelInstaller().install(progress: $0) },
          verify: @escaping @Sendable () throws -> Void = { try ModelFiles.verify() },
          presence: @escaping () -> ModelFiles.Presence = { ModelFiles.presence() },
-         ownCopy: Bool = !ModelFiles.isOverridden, defaults: UserDefaults) {
+         ownCopy: Bool = !ModelFiles.isOverridden, defaults: UserDefaults, delete: @escaping () throws -> Void) {
         self.download = download
         self.verify = verify
         self.presence = presence
         self.ownCopy = ownCopy
         self.defaults = defaults
+        self.delete = delete
         wasInstalled = defaults.object(forKey: SessionSettings.Key.deidentifyModelInstalled) as? Bool ?? false
         state = Self.state(presence())
     }
@@ -159,6 +169,18 @@ enum ModelAvailability: Equatable {
         if found == .ready { noteInstalled() }
         settle(found)
         return state
+    }
+
+    /// Deletes the model and forgets that it was installed: removed on
+    /// purpose, it is not missed. Only the app's own copy, never a folder
+    /// SOAPCAP_DEIDENTIFY_MODEL names, and not while it is downloading.
+    func remove() {
+        guard ownCopy else { return }
+        if case .working = state { return }
+        try? delete()
+        defaults.removeObject(forKey: SessionSettings.Key.deidentifyModelInstalled)
+        wasInstalled = false
+        look()
     }
 
     /// Looks at the files again without checking them, as a session stops:

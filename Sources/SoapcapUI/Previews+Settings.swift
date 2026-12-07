@@ -18,7 +18,7 @@ import SwiftUI
 @MainActor private func setup(_ state: ModelSetup.State, installed: Bool = true) -> ModelSetup {
     let defaults = MemoryDefaults()
     defaults.set(installed, forKey: SessionSettings.Key.deidentifyModelInstalled)
-    let setup = ModelSetup(presence: { .complete }, defaults: defaults)
+    let setup = ModelSetup(presence: { .complete }, defaults: defaults, delete: {})
     setup.show(state)
     return setup
 }

@@ -85,8 +85,10 @@ struct SettingsView: View {
     @State private var models: [String] = []
     /// Trying the chosen note model on the sample session.
     let test: ModelTest
-    /// Trying the de-identification model on a made-up sentence.
-    let deidentifyTest: DeidentifyTest
+    /// Trying the de-identification model on a made-up sentence. Watched
+    /// here too: what keeps it from running while a session is being
+    /// recorded keeps Remove from it as well.
+    @ObservedObject var deidentifyTest: DeidentifyTest
     @ObservedObject var setup = ModelSetup.shared
     /// One for each note model, in `NoteModel.all`'s order.
     var downloads = ModelDownload.all
@@ -170,7 +172,11 @@ struct SettingsView: View {
             Section {
                 switch setup.state {
                 case .ready:
-                    Label("The model is installed.", systemImage: "checkmark.circle.fill")
+                    HStack {
+                        Label("The model is installed.", systemImage: "checkmark.circle.fill")
+                        Spacer()
+                        removeButton
+                    }
                     deidentifyByDefault(modelReady: true)
                     DeidentifyTestView(test: deidentifyTest)
                 case .working(let file, let fraction):
@@ -188,7 +194,14 @@ struct SettingsView: View {
                     Text("The model on this Mac failed its check and isn't being used. Downloading it again replaces it: 130 MB from huggingface.co. Nothing from a session is sent.")
                         .foregroundStyle(.caution)
                         .fixedSize(horizontal: false, vertical: true)
-                    Button("Download again") { setup.install() }
+                    HStack {
+                        Button("Download again") { setup.install() }
+                        Spacer()
+                        removeButton
+                    }
+                    if setup.ownCopy, deidentifyTest.isBlocked {
+                        Text("Not while a session is being recorded.").font(.caption).foregroundStyle(.secondary)
+                    }
                     deidentifyByDefault(modelReady: false)
                 }
             } header: {
@@ -211,6 +224,14 @@ struct SettingsView: View {
         .task { languages = await Readiness.supportedLanguages() }
         // Asked again when a model arrives or goes, so the list above follows.
         .onReceive(ModelDownload.changes) { models = ModelCatalog.installed() }
+    }
+
+    /// Deletes the de-identification model, as the note models' Remove does
+    /// theirs. Not offered for a folder SOAPCAP_DEIDENTIFY_MODEL names.
+    @ViewBuilder private var removeButton: some View {
+        if setup.ownCopy {
+            Button("Remove") { setup.remove() }.disabled(deidentifyTest.isBlocked)
+        }
     }
 
     /// The setting, and what it does with the model as it is now.

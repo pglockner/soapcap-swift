@@ -402,11 +402,59 @@ final class SessionModelTests: XCTestCase {
     /// app's own de-identifying: nothing here reads or writes the real ones.
     private final class Files { var presence = ModelFiles.Presence.complete }
 
-    private func installedModel(_ files: Files, installed: Bool) -> (ModelSetup, ModelDeidentifying) {
-        let defaults = MemoryDefaults()
+    private func installedModel(_ files: Files, installed: Bool, defaults: UserDefaults = MemoryDefaults(),
+                                detector: @autoclosure @escaping () -> any PIIDetector = ScriptedDetector(words: ["Bob": "FIRST_NAME"]),
+                                delete: @escaping () throws -> Void = {}) -> (ModelSetup, ModelDeidentifying) {
         defaults.set(installed, forKey: SessionSettings.Key.deidentifyModelInstalled)
-        let setup = ModelSetup(download: { _ in }, verify: {}, presence: { files.presence }, defaults: defaults)
-        return (setup, ModelDeidentifying(detector: ScriptedDetector(words: ["Bob": "FIRST_NAME"]), setup: setup))
+        let setup = ModelSetup(download: { _ in }, verify: {}, presence: { files.presence }, defaults: defaults, delete: delete)
+        return (setup, ModelDeidentifying(detector: detector(), setup: setup))
+    }
+
+    /// A detector that can be seen to be let go of.
+    private final class LoadedModel: PIIDetector, @unchecked Sendable {
+        func spans(in text: String) async throws -> [Span] { text.range(of: "Bob").map { [Span($0, "FIRST_NAME")] } ?? [] }
+    }
+
+    func testRemoveDeletesTheModelForgetsItAndLetsTheLoadedOneGo() async throws {
+        settings.deidentify = true
+        let files = Files(), defaults = MemoryDefaults()
+        var deleted = 0
+        weak var first: LoadedModel?
+        let (setup, deidentifying) = installedModel(files, installed: true, defaults: defaults, detector: {
+            let model = LoadedModel()
+            if first == nil { first = model }
+            return model
+        }(), delete: { deleted += 1; files.presence = .absent })
+        let m = await recording(FakeCapture(hello), deidentifying: deidentifying)
+        XCTAssertNotNil(first)
+        m.stop()
+        await waitFor("the transcript, de-identified") { m.phase == .transcript && m.transcriptIsDeidentified }
+
+        setup.remove()
+        m.refreshDeidentify()                       // as the window does when the model's state changes
+        XCTAssertEqual(deleted, 1)
+        XCTAssertNil(defaults.object(forKey: SessionSettings.Key.deidentifyModelInstalled))
+        XCTAssertEqual(setup.state, .missing)
+        XCTAssertNil(first)                         // no longer held in memory
+        XCTAssertFalse(m.canDeidentify)
+
+        // Removed on purpose, it is not missed when the next session stops.
+        m.newSession()
+        m.start()
+        await waitFor("recording") { m.phase == .recording }
+        m.stop()
+        await waitFor("transcript") { m.phase == .transcript }
+        XCTAssertEqual(m.warning, "")
+    }
+
+    func testRemoveNeverTouchesAFolderNamedFromOutside() {
+        var deleted = 0
+        let defaults = MemoryDefaults()
+        let setup = ModelSetup(download: { _ in }, verify: {}, presence: { .complete }, ownCopy: false, defaults: defaults,
+                               delete: { deleted += 1 })
+        setup.remove()
+        XCTAssertEqual(deleted, 0)
+        XCTAssertEqual(setup.state, .ready)
     }
 
     func testAModelThatWasInstalledAndHasGoneSaysSoAsTheSessionStops() async {
@@ -470,7 +518,7 @@ final class SessionModelTests: XCTestCase {
     func testAModelThatFailsItsCheckIsNotOfferedAgain() async {
         settings.deidentify = true
         let defaults = MemoryDefaults()
-        let setup = ModelSetup(download: { _ in }, verify: {}, presence: { .complete }, defaults: defaults)
+        let setup = ModelSetup(download: { _ in }, verify: {}, presence: { .complete }, defaults: defaults, delete: {})
         let deidentifying = ModelDeidentifying(detector: ScriptedDetector(error: ModelCheckError.damaged(file: "weights.safetensors")), setup: setup)
         let m = await recording(FakeCapture(hello), deidentifying: deidentifying)
         m.stop()

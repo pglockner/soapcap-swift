@@ -67,7 +67,7 @@ Open Settings with Cmd-comma.
 - **Language**: the language to transcribe in, this Mac's unless you choose another.
 - **Note**: the model that drafts, and the session type on the note's first line ("53 minutes, telehealth").
 - **Microphone**: **Echo cancellation**, on to start with. While the Mac's own speakers play, it keeps what they play out of your side of the transcript. It isn't used with headphones or other speakers. Plugging headphones in or out mid-session switches it, and a change of the setting counts from the next session.
-- **Gemma 4 E4B**, **Qwen3.5 9B**, **Bonsai** and **De-identification**: each model says how big it is before it downloads. **Remove** deletes a note model again. **De-identify by default** is here too, and **Download again** if the de-identification model fails its check.
+- **Gemma 4 E4B**, **Qwen3.5 9B**, **Bonsai** and **De-identification**: each model says how big it is before it downloads. **Remove** deletes a model again. **De-identify by default** is here too, and **Download again** if the de-identification model fails its check.
 
 ## Privacy
 
