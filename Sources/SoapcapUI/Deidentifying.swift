@@ -12,7 +12,7 @@ enum ModelAvailability: Equatable {
     /// On this Mac, and failed its check: some of its files are missing,
     /// or one isn't the file that was tested.
     case damaged
-    /// Set up here once, and can't be used now: why, for the banner.
+    /// Set up here once and gone, or still downloading: why, for the banner.
     case unusable(String)
 
     /// Why, or nothing.
@@ -61,7 +61,8 @@ enum ModelAvailability: Equatable {
 
     /// A model that fails its check says so whenever it is wanted. One that
     /// is missing says so only if it was installed: otherwise, by default,
-    /// everyone who never downloaded it would be told.
+    /// everyone who never downloaded it would be told. One downloading says
+    /// so: once it is done, De-identify is offered, and nothing runs by itself.
     static func availability(_ state: ModelSetup.State, wasInstalled: Bool) -> ModelAvailability {
         switch state {
         case .ready: .ready
@@ -69,7 +70,7 @@ enum ModelAvailability: Equatable {
         case .missing, .failed:
             wasInstalled ? .unusable("The de-identification model is no longer on this Mac. In Settings, download it again, or turn off De-identify by default.")
                 : .notSetUp
-        case .working: .notSetUp
+        case .working: .unusable("The de-identification model is still downloading. When it is done, choose De-identify.")
         }
     }
 

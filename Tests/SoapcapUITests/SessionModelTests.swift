@@ -556,6 +556,40 @@ final class SessionModelTests: XCTestCase {
         XCTAssertEqual(changed.notice, ModelCheckError.damaged(file: "").localizedDescription)
     }
 
+    func testAModelStillDownloadingSaysSoAndIsOfferedOnceDone() async {
+        let downloading = "The de-identification model is still downloading. When it is done, choose De-identify."
+        for installed in [false, true] {
+            XCTAssertEqual(ModelDeidentifying.availability(.working(file: "", fraction: 0), wasInstalled: installed), .unusable(downloading))
+        }
+        // A download held open until the test lets it finish.
+        let (finished, finish) = AsyncStream<Void>.makeStream()
+        let files = Files()
+        files.presence = .absent
+        let setup = ModelSetup(download: { _ in for await _ in finished { return } }, verify: {}, presence: { files.presence },
+                               defaults: MemoryDefaults(), delete: {})
+        let deidentifying = ModelDeidentifying(detector: ScriptedDetector(words: ["Bob": "FIRST_NAME"]), setup: setup)
+        setup.install()
+
+        let off = await recording(FakeCapture(hello), deidentifying: deidentifying)
+        await stopped(off)
+        XCTAssertEqual(off.warning, "")
+        XCTAssertEqual(off.notice, "")
+
+        settings.deidentify = true
+        let m = await recording(FakeCapture(hello), deidentifying: deidentifying)
+        await stopped(m)
+        XCTAssertEqual(m.warning, notDeidentified + "\n" + downloading)
+        XCTAssertFalse(m.canDeidentify)
+
+        files.presence = .complete
+        finish.yield()
+        await waitFor("the model") { setup.state == .ready }
+        m.refreshDeidentify()                       // as the window does when the model's state changes
+        XCTAssertEqual(m.warning, notDeidentified)
+        XCTAssertTrue(m.canDeidentify)
+        XCTAssertFalse(m.transcriptIsDeidentified)  // nothing ran by itself
+    }
+
     // MARK: De-identify by default, changed mid-session
 
     /// Stopped, and back at the transcript with whatever was done as it stopped.
