@@ -57,6 +57,7 @@ Gemma 4 E4B, the default, is fast, under two minutes for a long session, and nee
 - On a Mac with too little memory for the chosen model, the transcript notes that drafting may take longer. How much memory other apps are using doesn't matter: measured on a 16 GB Mac, drafts went at their usual pace with other apps holding most of it.
 - A note model also needs room on the Mac's graphics processor, which macOS limits to about three quarters of the Mac's memory. If a model loads beyond that limit, the note says the draft may fail. If it runs out partway through, drafting stops and suggests a lighter model.
 - **Test**, under the model's name in Settings and on the checks screen's Note model line, drafts a note from a made-up session and answers Good when every section came out filled, or Problem with what was wrong. The note can be read either way. It takes as long as drafting a note does, nothing is kept, and it isn't offered while a session is being recorded.
+- **Test de-identification**, under De-identification in Settings and on the checks screen's De-identify line, removes the name from a made-up sentence and answers Good when it is gone, or Problem when it isn't. It takes a moment and nothing is kept. A Problem stops nothing: de-identifying still works, so read its results with extra care.
 
 ## Settings
 

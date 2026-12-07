@@ -83,6 +83,8 @@ struct SettingsView: View {
     @State private var models: [String] = []
     /// Trying the chosen note model on the sample session.
     let test: ModelTest
+    /// Trying the de-identification model on a made-up sentence.
+    let deidentifyTest: DeidentifyTest
     @ObservedObject var setup = ModelSetup.shared
     /// One for each note model, in `NoteModel.all`'s order.
     var downloads = ModelDownload.all
@@ -172,6 +174,7 @@ struct SettingsView: View {
                          : "A transcript keeps its names until you choose De-identify above it, and can't be saved until then.")
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
+                    DeidentifyTestView(test: deidentifyTest)
                 case .working(let file, let fraction):
                     ProgressView(value: fraction) { Text(file.isEmpty ? "Setting up…" : "Getting \(file)…") }
                 case .missing, .failed:
@@ -209,4 +212,4 @@ struct SettingsView: View {
     }
 }
 
-#Preview("Settings") { SettingsView(test: SessionModel().modelTest) }
+#Preview("Settings") { let m = SessionModel(); SettingsView(test: m.modelTest, deidentifyTest: m.deidentifyTest) }
