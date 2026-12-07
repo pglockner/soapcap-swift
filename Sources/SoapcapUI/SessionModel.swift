@@ -53,6 +53,13 @@ final class SessionModel: ObservableObject {
     @Published var deidentifyWanted = false
     /// Why the last attempt at de-identifying failed.
     @Published var deidentifyError = ""
+    /// Whether De-identify was chosen in this session, rather than done, or
+    /// wanted, as it stopped. Only a wish that came from the setting follows it.
+    private var deidentifyChosen = false
+    /// Whether De-identify by default was on, as last seen.
+    private var deidentifiesByDefault: Bool
+    /// Whether de-identifying is under way: a change to the setting waits.
+    private var deidentifyRunning = false
     /// What stands under the transcript and under the note.
     @Published var notes = ScreenNotes()
 
@@ -61,11 +68,14 @@ final class SessionModel: ObservableObject {
 
     /// What stands under the transcript or the note, whichever is on screen:
     /// each says only what is so of itself. Under a de-identified transcript,
-    /// it also says when no name was found in it.
+    /// it also says when no name was found in it. Under one that isn't, with
+    /// no banner over it, it says when the model failed its check, which is
+    /// why De-identify isn't offered.
     var notice: String {
-        guard screen == .transcript, transcriptIsDeidentified else { return notes[screen] }
+        guard screen == .transcript else { return notes[.note] }
         return [notes[.transcript],
-                noNamesFound ? "No names were found. If anyone was named in this session, the name is still in the transcript: read it through." : ""]
+                noNamesFound ? "No names were found. If anyone was named in this session, the name is still in the transcript: read it through." : "",
+                modelIsDamaged && !transcriptIsDeidentified && !deidentifyWanted ? ModelAvailability.damaged.trouble : ""]
             .filter { !$0.isEmpty }.joined(separator: "\n")
     }
 
@@ -117,6 +127,8 @@ final class SessionModel: ObservableObject {
     /// Why a model that was set up here can't be used now, as of the last
     /// look: the banner says so for as long as it lasts.
     @Published var modelTrouble = ""
+    /// Whether the model failed its check, as of the last look.
+    @Published var modelIsDamaged = false
     let settings: SessionSettings
     /// The labels this session was recorded with; Settings may change mid-session.
     private var labels = (mic: "", system: "")
@@ -153,6 +165,7 @@ final class SessionModel: ObservableObject {
         readMemory = memory
         checkup = Checkup(gather: checks ?? Checkup.everything(settings: settings, memory: memory), fixer: fixer)
         format = settings.format
+        deidentifiesByDefault = settings.deidentify
         refreshDeidentify()
     }
 
@@ -162,7 +175,22 @@ final class SessionModel: ObservableObject {
         let availability = deidentifying.refresh()
         canDeidentify = availability == .ready
         modelTrouble = availability.trouble
+        modelIsDamaged = availability == .damaged
         return availability
+    }
+
+    /// Takes on a change to De-identify by default; call whenever the
+    /// settings may have changed. While the session has a transcript in
+    /// which nothing was de-identified, and De-identify wasn't chosen, the
+    /// banner shows or goes as if the session had stopped with the setting
+    /// as it is now. Nothing is run: a setting never starts work on a
+    /// session's text. A change while de-identifying is taken on after it.
+    func deidentifySettingChanged() {
+        guard !deidentifyRunning, settings.deidentify != deidentifiesByDefault else { return }
+        deidentifiesByDefault = settings.deidentify
+        guard !transcript.isEmpty, !transcriptIsDeidentified, !deidentifyChosen else { return }
+        deidentifyError = ""
+        deidentifyWanted = deidentifiesByDefault && refreshDeidentify() != .notSetUp
     }
 
     /// Replaces identifying text, or keeps why it couldn't and returns nil:
@@ -279,10 +307,11 @@ final class SessionModel: ObservableObject {
         notes[.transcript] = Transcript.oneSidedNotice(segments, mic: labels.mic, system: labels.system) ?? ""
         phase = .transcript
         let availability = refreshDeidentify()
-        guard settings.deidentify else { return }
+        deidentifiesByDefault = settings.deidentify
+        guard deidentifiesByDefault else { return }
         switch availability {
-        case .ready: deidentify()
-        case .unusable: deidentifyWanted = true         // the banner says why
+        case .ready: deidentify(chosen: false)
+        case .damaged, .unusable: deidentifyWanted = true         // the banner says why
         case .notSetUp: break
         }
     }
@@ -292,14 +321,18 @@ final class SessionModel: ObservableObject {
     /// goes back to the screen it was chosen on. Done as the session stops
     /// when Settings says so, and otherwise when chosen from the transcript,
     /// or from a note that still has names in it.
-    func deidentify() {
+    func deidentify(chosen: Bool = true) {
         let noteUndone = !note.isEmpty && !noteIsDeidentified
         guard phase == .transcript || phase == .note, canDeidentify, !transcriptIsDeidentified || noteUndone else { return }
         let gen = generation, back: Stage = phase == .note ? .note : .transcript
         deidentifyWanted = true
+        if chosen { deidentifyChosen = true }
         deidentifyError = ""
+        deidentifyRunning = true
         phase = .working(transcriptIsDeidentified ? "De-identifying the note…" : "De-identifying the transcript…")
         Task {
+            // A change to the setting meanwhile is taken on once this is done.
+            defer { if gen == generation { deidentifyRunning = false; deidentifySettingChanged() } }
             if !transcriptIsDeidentified {
                 let d = await deidentified(transcript, kind: .transcript)
                 guard gen == generation else { return }
@@ -496,6 +529,7 @@ final class SessionModel: ObservableObject {
         draftRun.stop()
         liveLines = []; transcript = ""; lineTimes = []; pauses = []; note = ""; notes = ScreenNotes(); copied = false
         transcriptIsDeidentified = false; transcriptNamesFound = true; noteIsDeidentified = false; deidentifyWanted = false; deidentifyError = ""
+        deidentifyChosen = false; deidentifyRunning = false
         phase = .idle
         refreshDeidentify()
     }

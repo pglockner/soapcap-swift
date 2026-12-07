@@ -9,11 +9,20 @@ enum ModelAvailability: Equatable {
     case ready
     /// Never set up on this Mac, or removed: nothing to say.
     case notSetUp
+    /// On this Mac, and failed its check: some of its files are missing,
+    /// or one isn't the file that was tested.
+    case damaged
     /// Set up here once, and can't be used now: why, for the banner.
     case unusable(String)
 
     /// Why, or nothing.
-    var trouble: String { if case .unusable(let why) = self { why } else { "" } }
+    var trouble: String {
+        switch self {
+        case .damaged: ModelCheckError.damaged(file: "").localizedDescription
+        case .unusable(let why): why
+        case .ready, .notSetUp: ""
+        }
+    }
 }
 
 /// What the session needs from de-identifying; `ModelDeidentifying` in the
@@ -56,7 +65,7 @@ enum ModelAvailability: Equatable {
     static func availability(_ state: ModelSetup.State, wasInstalled: Bool) -> ModelAvailability {
         switch state {
         case .ready: .ready
-        case .damaged: .unusable(ModelCheckError.damaged(file: "").localizedDescription)
+        case .damaged: .damaged
         case .missing, .failed:
             wasInstalled ? .unusable("The de-identification model is no longer on this Mac. In Settings, download it again, or turn off De-identify by default.")
                 : .notSetUp
