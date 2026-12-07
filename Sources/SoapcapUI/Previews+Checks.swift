@@ -30,6 +30,19 @@ import SwiftUI
     }
 }
 
+#Preview("Checks, de-identify model damaged") {
+    sampleScreen {
+        $0.phase = .checks([
+            Check("Microphone", .ok, "Soapcap can hear your side."),
+            Check("Call audio", .ok, "Soapcap can hear what the Mac is playing."),
+            Check("Speech recognition", .ok, "Ready for en-US, on this Mac only."),
+            Check("Note model", .ok, "Gemma 4 E4B is ready to draft notes."),
+            ModelSetup.check(state: .damaged(nil)),
+            Check("Memory", .ok, "16 GB, about 10 GB free now."),
+        ])
+    }
+}
+
 #Preview("Checks, first run") {
     sampleScreen {
         $0.phase = .checks([

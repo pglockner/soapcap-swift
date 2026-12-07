@@ -179,6 +179,12 @@ struct SettingsView: View {
                     Text("Needs OpenMed's PII model, a one-time 130 MB download from huggingface.co. Nothing from a session is sent.")
                         .fixedSize(horizontal: false, vertical: true)
                     Button("Download model") { setup.install() }
+                case .damaged(let why):
+                    if let why { Text(why).foregroundStyle(.caution) }
+                    Text("The model on this Mac failed its check and isn't being used. Downloading it again replaces it: 130 MB from huggingface.co. Nothing from a session is sent.")
+                        .foregroundStyle(.caution)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Button("Download again") { setup.install() }
                 }
             } header: {
                 Text("De-identification")

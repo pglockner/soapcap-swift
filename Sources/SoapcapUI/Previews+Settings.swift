@@ -28,6 +28,18 @@ import SwiftUI
     SettingsView(test: SessionModel().modelTest, setup: { let s = ModelSetup(isReady: false); s.show(.working(file: "weights.safetensors", fraction: 0.43)); return s }())
 }
 
+#Preview("Settings, model damaged") {
+    SettingsView(test: SessionModel().modelTest, setup: { let s = ModelSetup(isReady: true); s.show(.damaged(nil)); return s }())
+}
+
+#Preview("Settings, model damaged, downloading again failed") {
+    SettingsView(test: SessionModel().modelTest, setup: {
+        let s = ModelSetup(isReady: true)
+        s.show(.damaged("Couldn't download weights.safetensors: The Internet connection appears to be offline."))
+        return s
+    }())
+}
+
 #Preview("Settings, model tested good") { SettingsView(test: testedModel(.good(model: "gemma4-e4b", seconds: 48))) }
 
 #Preview("Settings, model being tested") { SettingsView(test: testedModel(.running("Drafting a SOAP note with Gemma 4 E4B…"), note: nil)) }
