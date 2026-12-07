@@ -10,6 +10,8 @@ struct SessionSettings {
         static let language = "language"
         static let format = "format"
         static let deidentify = "deidentify"
+        /// Set once the de-identification model was installed and found working.
+        static let deidentifyModelInstalled = "deidentifyModelInstalled"
         static let echoCancellation = "echoCancellation"
         static let noteModel = "noteModel"
         static let sessionType = "sessionType"
@@ -169,11 +171,7 @@ struct SettingsView: View {
                 switch setup.state {
                 case .ready:
                     Label("The model is installed.", systemImage: "checkmark.circle.fill")
-                    Toggle("De-identify by default", isOn: $deidentify)
-                    Text(deidentify ? "Each transcript is de-identified as the session stops, and so is its note."
-                         : "A transcript keeps its names until you choose De-identify above it, and can't be saved until then.")
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
+                    deidentifyByDefault(modelReady: true)
                     DeidentifyTestView(test: deidentifyTest)
                 case .working(let file, let fraction):
                     ProgressView(value: fraction) { Text(file.isEmpty ? "Setting up…" : "Getting \(file)…") }
@@ -182,12 +180,16 @@ struct SettingsView: View {
                     Text("Needs OpenMed's PII model, a one-time 130 MB download from huggingface.co. Nothing from a session is sent.")
                         .fixedSize(horizontal: false, vertical: true)
                     Button("Download model") { setup.install() }
+                    // A model that was here and has gone warns while this is on,
+                    // so it must stay where it can be turned off.
+                    if setup.wasInstalled { deidentifyByDefault(modelReady: false) }
                 case .damaged(let why):
                     if let why { Text(why).foregroundStyle(.caution) }
                     Text("The model on this Mac failed its check and isn't being used. Downloading it again replaces it: 130 MB from huggingface.co. Nothing from a session is sent.")
                         .foregroundStyle(.caution)
                         .fixedSize(horizontal: false, vertical: true)
                     Button("Download again") { setup.install() }
+                    deidentifyByDefault(modelReady: false)
                 }
             } header: {
                 Text("De-identification")
@@ -209,6 +211,18 @@ struct SettingsView: View {
         .task { languages = await Readiness.supportedLanguages() }
         // Asked again when a model arrives or goes, so the list above follows.
         .onReceive(ModelDownload.changes) { models = ModelCatalog.installed() }
+    }
+
+    /// The setting, and what it does with the model as it is now.
+    @ViewBuilder private func deidentifyByDefault(modelReady: Bool) -> some View {
+        Toggle("De-identify by default", isOn: $deidentify)
+        Text(modelReady
+             ? deidentify ? "Each transcript is de-identified as the session stops, and so is its note."
+                 : "A transcript keeps its names until you choose De-identify above it, and can't be saved until then."
+             : deidentify ? "The model isn't ready, so transcripts keep their names until it is downloaded again."
+                 : "Transcripts keep their names, with no warning, and can't be saved.")
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
     }
 }
 

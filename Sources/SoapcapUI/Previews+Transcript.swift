@@ -40,7 +40,16 @@ import SwiftUI
         $0.phase = .transcript
         $0.transcript = previewLines.map { "\($0.speaker): \($0.text)" }.joined(separator: "\n")
         $0.deidentifyWanted = true
-        $0.deidentifyError = ModelCheckError.damaged(file: "weights.safetensors").localizedDescription
+        $0.modelTrouble = ModelCheckError.damaged(file: "weights.safetensors").localizedDescription
+    }
+}
+
+#Preview("Transcript, model gone") {
+    sampleScreen {
+        $0.phase = .transcript
+        $0.transcript = previewLines.map { "\($0.speaker): \($0.text)" }.joined(separator: "\n")
+        $0.deidentifyWanted = true
+        $0.modelTrouble = ModelDeidentifying.availability(.missing, wasInstalled: true).trouble
     }
 }
 

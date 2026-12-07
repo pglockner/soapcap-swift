@@ -73,7 +73,7 @@ final class SessionModel: ObservableObject {
         let undone = step == .note ? !note.isEmpty && !noteIsDeidentified : !transcriptIsDeidentified
         guard deidentifyWanted, undone else { return "" }
         return ["Not de-identified. This \(step == .note ? "note" : "transcript") still contains names and other identifying details.",
-                deidentifyError].filter { !$0.isEmpty }.joined(separator: "\n")
+                modelTrouble.isEmpty ? deidentifyError : modelTrouble].filter { !$0.isEmpty }.joined(separator: "\n")
     }
     @Published var elapsed = 0      // seconds recorded; stands still while paused
     @Published var liveLines: [LiveLine] = []
@@ -95,8 +95,11 @@ final class SessionModel: ObservableObject {
     /// the last time the checks were gathered: when the app opened, or
     /// whenever Check was last chosen.
     @Published var needsAttention = false
-    /// Whether the de-identification model is installed, so De-identify is offered.
+    /// Whether the de-identification model can be used, so De-identify is offered.
     @Published private(set) var canDeidentify = false
+    /// Why a model that was set up here can't be used now, as of the last
+    /// look: the banner says so for as long as it lasts.
+    @Published var modelTrouble = ""
     let settings: SessionSettings
     /// The labels this session was recorded with; Settings may change mid-session.
     private var labels = (mic: "", system: "")
@@ -133,17 +136,26 @@ final class SessionModel: ObservableObject {
         readMemory = memory
         checkup = Checkup(gather: checks ?? Checkup.everything(settings: settings, memory: memory), fixer: fixer)
         format = settings.format
-        canDeidentify = self.deidentifying.isReady
+        refreshDeidentify()
     }
 
-    /// Call when the model may have been installed since the window opened.
-    func refreshDeidentify() { canDeidentify = deidentifying.isReady }
+    /// Looks at the model again: call when it may have been installed,
+    /// removed or found faulty since the last look.
+    @discardableResult func refreshDeidentify() -> ModelAvailability {
+        let availability = deidentifying.refresh()
+        canDeidentify = availability == .ready
+        modelTrouble = availability.trouble
+        return availability
+    }
 
     /// Replaces identifying text, or keeps why it couldn't and returns nil:
     /// the session's text is kept, but never shown as if it had been checked.
     private func deidentified(_ text: String, kind: LabeledText.Kind) async -> Deidentified? {
         do { return try await deidentifying.deidentify(text, kind: kind) } catch {
-            deidentifyError = error.localizedDescription
+            // A model whose files failed their check is not offered again,
+            // and its state, which outlasts this attempt, says why.
+            deidentifyError = error is ModelCheckError ? "" : error.localizedDescription
+            refreshDeidentify()
             return nil
         }
     }
@@ -249,7 +261,13 @@ final class SessionModel: ObservableObject {
         }
         notes[.transcript] = Transcript.oneSidedNotice(segments, mic: labels.mic, system: labels.system) ?? ""
         phase = .transcript
-        if settings.deidentify { deidentify() }
+        let availability = refreshDeidentify()
+        guard settings.deidentify else { return }
+        switch availability {
+        case .ready: deidentify()
+        case .unusable: deidentifyWanted = true         // the banner says why
+        case .notSetUp: break
+        }
     }
 
     /// Replaces names and other identifying details in whichever of the
@@ -326,7 +344,8 @@ final class SessionModel: ObservableObject {
             noteIsDeidentified = false
             draftedFormat = noteFormat.rawValue
             var notices = drafted.warnings
-            if transcriptIsDeidentified {
+            // Not with a model that has gone since: the note's banner says so.
+            if transcriptIsDeidentified, refreshDeidentify() == .ready {
                 phase = .working("De-identifying the note…")
                 let d = await deidentified(note, kind: .note)
                 guard gen == generation else { return }
