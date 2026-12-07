@@ -307,6 +307,54 @@ final class SessionModelTests: XCTestCase {
         XCTAssertEqual(m.warning, "")
     }
 
+    func testAFailureAtStopWarnsOnTheNoteDraftedAfterwards() async {
+        settings.deidentify = true
+        deidentifier.error = DeidentifyError.lineCountChanged
+        let m = await recording(FakeCapture(hello))
+        m.stop()
+        await waitFor("the transcript, not de-identified") { m.phase == .transcript && !m.warning.isEmpty }
+        m.draft()
+        await waitFor("note") { m.phase == .note }
+        XCTAssertTrue(m.note.contains("Bob"))
+        XCTAssertTrue(m.warning.hasPrefix("Not de-identified. This note still contains"), m.warning)
+        XCTAssertTrue(m.warning.hasSuffix(DeidentifyError.lineCountChanged.localizedDescription), m.warning)
+        m.keep()                                    // never blocked
+        XCTAssertEqual(scratch.string(forType: .string), m.note)
+        m.go(to: .transcript)
+        XCTAssertTrue(m.warning.hasPrefix("Not de-identified. This transcript still contains"), m.warning)
+        m.go(to: .note)
+        XCTAssertFalse(m.warning.isEmpty)
+    }
+
+    func testWhenOnlyTheNoteFailsItIsTriedAgainOnItsOwnFromTheNote() async {
+        settings.deidentify = true
+        let m = await recording(FakeCapture(hello))
+        m.stop()
+        await waitFor("the transcript, de-identified") { m.phase == .transcript && m.transcriptIsDeidentified }
+        deidentifier.error = DeidentifyError.lineCountChanged
+        m.draft()
+        await waitFor("note") { m.phase == .note }
+        XCTAssertTrue(m.warning.hasPrefix("Not de-identified. This note still contains"), m.warning)
+        // The transcript is clean, so it can be saved, and says the note isn't.
+        m.go(to: .transcript)
+        XCTAssertEqual(m.warning, "")
+        XCTAssertTrue(m.transcriptIsDeidentified)
+        XCTAssertEqual(m.notice, "Transcript: 1 identifying detail replaced (first name)\nNote: not de-identified. Go to the note to try again.")
+        m.go(to: .note)
+        XCTAssertFalse(m.warning.isEmpty)
+
+        deidentifier.error = nil
+        m.deidentify()
+        XCTAssertEqual(m.phase, .working("De-identifying the note…"))
+        await waitFor("back at the note") { m.phase == .note }
+        XCTAssertEqual(deidentifier.kinds, [.transcript, .note, .note])
+        XCTAssertEqual(m.warning, "")
+        XCTAssertEqual(m.note, "SUBJECTIVE:\nformat soap\nNote about [FIRST_NAME_1]")
+        XCTAssertEqual(m.notice, "Note: 1 identifying detail replaced (first name)")
+        m.go(to: .transcript)
+        XCTAssertEqual(m.notice, "Transcript: 1 identifying detail replaced (first name)")
+    }
+
     func testWithoutDeidentifyNothingIsRedacted() async {
         let m = await recording(FakeCapture(hello))
         m.stop()
