@@ -170,14 +170,22 @@ final class SessionModel: ObservableObject {
     }
 
     /// Looks at the model again: call when it may have been installed,
-    /// removed or found faulty since the last look.
+    /// removed or found faulty since the last look. One that reads as never
+    /// set up, as when a first download fails, raises no banner as a session
+    /// stops: one the setting raised goes.
     @discardableResult func refreshDeidentify() -> ModelAvailability {
         let availability = deidentifying.refresh()
         canDeidentify = availability == .ready
         modelTrouble = availability.trouble
         modelIsDamaged = availability == .damaged
+        if availability == .notSetUp, !deidentifyRunning, wishFollowsSetting { deidentifyWanted = false; deidentifyError = "" }
         return availability
     }
+
+    /// Whether the wish to de-identify, if any, came from the setting: a
+    /// transcript on hand in which nothing was de-identified, and
+    /// De-identify not chosen.
+    private var wishFollowsSetting: Bool { !transcript.isEmpty && !transcriptIsDeidentified && !deidentifyChosen }
 
     /// Takes on a change to De-identify by default; call whenever the
     /// settings may have changed. While the session has a transcript in
@@ -188,7 +196,7 @@ final class SessionModel: ObservableObject {
     func deidentifySettingChanged() {
         guard !deidentifyRunning, settings.deidentify != deidentifiesByDefault else { return }
         deidentifiesByDefault = settings.deidentify
-        guard !transcript.isEmpty, !transcriptIsDeidentified, !deidentifyChosen else { return }
+        guard wishFollowsSetting else { return }
         deidentifyError = ""
         deidentifyWanted = deidentifiesByDefault && refreshDeidentify() != .notSetUp
     }

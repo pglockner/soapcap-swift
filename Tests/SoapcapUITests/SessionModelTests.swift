@@ -590,6 +590,51 @@ final class SessionModelTests: XCTestCase {
         XCTAssertFalse(m.transcriptIsDeidentified)  // nothing ran by itself
     }
 
+    func testAFirstDownloadThatFailsTakesDownTheBannerItsSessionRaised() async {
+        settings.deidentify = true
+        let (failing, fail) = AsyncStream<Void>.makeStream()
+        let setup = ModelSetup(download: { _ in for await _ in failing { break }; throw URLError(.notConnectedToInternet) },
+                               verify: {}, presence: { .absent }, defaults: MemoryDefaults(), delete: {})
+        let deidentifying = ModelDeidentifying(detector: ScriptedDetector(words: ["Bob": "FIRST_NAME"]), setup: setup)
+        setup.install()
+        let m = await recording(FakeCapture(hello), deidentifying: deidentifying)
+        await stopped(m)
+        XCTAssertTrue(m.warning.hasPrefix(notDeidentified), m.warning)
+
+        fail.yield()
+        await waitFor("the download to fail") { if case .failed = setup.state { true } else { false } }
+        m.refreshDeidentify()                       // as the window does when the model's state changes
+        // As if it had stopped with the model never set up.
+        XCTAssertEqual(m.warning, "")
+        XCTAssertEqual(m.notice, "")
+        XCTAssertFalse(m.canDeidentify)
+    }
+
+    func testABannerTheUserCausedStaysWhenTheModelReadsAsNeverSetUp() async {
+        deidentifier.error = DeidentifyError.lineCountChanged
+        let m = await recording(FakeCapture(hello))
+        await stopped(m)
+        await deidentifying(m)
+        deidentifier.availability = .notSetUp       // removed since
+        m.refreshDeidentify()
+        XCTAssertTrue(m.warning.hasPrefix(notDeidentified), m.warning)
+    }
+
+    func testAModelRemovedWhileDeidentifyingLeavesTheNoteWarned() async {
+        settings.deidentify = true
+        deidentifier.holds = true
+        let running = await recording(FakeCapture(hello))
+        running.stop()
+        await waitFor("de-identifying") { deidentifier.held != nil }
+        deidentifier.availability = .notSetUp       // removed in Settings meanwhile
+        running.refreshDeidentify()
+        deidentifier.release()
+        await waitFor("the transcript, de-identified") { running.phase == .transcript && running.transcriptIsDeidentified }
+        running.draft()
+        await waitFor("note") { running.phase == .note }
+        XCTAssertTrue(running.warning.hasPrefix("Not de-identified. This note still contains"), running.warning)
+    }
+
     // MARK: De-identify by default, changed mid-session
 
     /// Stopped, and back at the transcript with whatever was done as it stopped.
