@@ -339,13 +339,14 @@ final class SessionModelTests: XCTestCase {
         m.draft()
         await waitFor("note") { m.phase == .note }
         XCTAssertTrue(m.warning.hasPrefix("Not de-identified. This note still contains"), m.warning)
-        // The transcript is clean, so it can be saved, and says the note isn't.
+        // The transcript is clean, so it can be saved, and says nothing of
+        // the note: only the note's own screen does.
         m.go(to: .transcript)
         XCTAssertEqual(m.warning, "")
         XCTAssertTrue(m.transcriptIsDeidentified)
-        XCTAssertEqual(m.notice, "Transcript: 1 identifying detail replaced (first name)\nNote: not de-identified. Go to the note to try again.")
+        XCTAssertEqual(m.notice, "Transcript: 1 identifying detail replaced (first name)")
         m.go(to: .note)
-        XCTAssertFalse(m.warning.isEmpty)
+        XCTAssertTrue(m.warning.hasPrefix("Not de-identified. This note still contains"), m.warning)
 
         deidentifier.error = nil
         m.deidentify()
@@ -574,7 +575,7 @@ final class SessionModelTests: XCTestCase {
         XCTAssertFalse(m.notice.contains("No names"), m.notice)
     }
 
-    func testWithTheNoteNotDeidentifiedEitherBothNoticesShow() async {
+    func testWithTheNoteNotDeidentifiedEachScreenSaysOnlyItsOwn() async {
         settings.deidentify = true
         deidentifier.namesFound = false
         let m = await recording(spoken(150))
@@ -584,9 +585,9 @@ final class SessionModelTests: XCTestCase {
         m.draft()
         await waitFor("note") { m.phase == .note }
         XCTAssertFalse(m.notice.contains("No names"), m.notice)      // the transcript's alone
+        XCTAssertFalse(m.warning.isEmpty)
         m.go(to: .transcript)
-        XCTAssertEqual(m.notice, "Transcript: 1 identifying detail replaced (first name)\n" + noNames
-                       + "\nNote: not de-identified. Go to the note to try again.")
+        XCTAssertEqual(m.notice, "Transcript: 1 identifying detail replaced (first name)\n" + noNames)
         m.newSession()
         XCTAssertFalse(m.noNamesFound)
     }

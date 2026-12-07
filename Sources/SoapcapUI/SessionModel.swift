@@ -59,14 +59,13 @@ final class SessionModel: ObservableObject {
     /// The transcript or the note: the one on screen, or being worked on.
     private var screen: Stage { stage == .note ? .note : .transcript }
 
-    /// What stands under the transcript or the note, whichever is on screen.
-    /// Under a de-identified transcript, it also says when no name was found
-    /// in it, and when the note isn't de-identified.
+    /// What stands under the transcript or the note, whichever is on screen:
+    /// each says only what is so of itself. Under a de-identified transcript,
+    /// it also says when no name was found in it.
     var notice: String {
         guard screen == .transcript, transcriptIsDeidentified else { return notes[screen] }
         return [notes[.transcript],
-                noNamesFound ? "No names were found. If anyone was named in this session, the name is still in the transcript: read it through." : "",
-                warning(on: .note).isEmpty ? "" : "Note: not de-identified. Go to the note to try again."]
+                noNamesFound ? "No names were found. If anyone was named in this session, the name is still in the transcript: read it through." : ""]
             .filter { !$0.isEmpty }.joined(separator: "\n")
     }
 
