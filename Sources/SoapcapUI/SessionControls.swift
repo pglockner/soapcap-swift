@@ -2,6 +2,17 @@ import SwiftUI
 
 // What more than one screen of a session shows.
 
+/// Muting in the call app doesn't reach Soapcap, which hears the microphone
+/// itself.
+struct MuteReminder: View {
+    var body: some View {
+        Text("Muting the call does not mute your mic in Soapcap. Use Pause instead.")
+            .foregroundStyle(.secondary)
+            .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
 /// Ends a session. A session that is stopped can't be taken up again, so the
 /// button is red and Return doesn't press it.
 struct StopButton: View {
