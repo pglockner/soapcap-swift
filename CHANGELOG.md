@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.15 (2026-11-05 – 2026-12-07)
+## 0.15 (2026-11-05 – 2026-12-23)
 
 - Changed the de-identification model to be checked against its checksum before each use, not only when it is downloaded, and never used if it fails: Check turns into an orange warning sign, and Download again in Settings replaces it
 - Fixed the "Not de-identified" banner going missing over a note drafted after de-identifying failed, over a note whose own de-identifying failed, and when De-identify by default was on and the model had gone from the Mac. The banner now stays over the transcript and over the note until each is de-identified, De-identify above either one tries again, and the banner also says when the model is still downloading
@@ -10,6 +10,10 @@
 - Added Echo cancellation, a Settings switch that is on to start with: while the Mac's own speakers play the call, it keeps what they play out of your side of the transcript. It isn't used with headphones or other speakers; if your transcripts show problems, such as your words missing or cut short, try turning it off
 - Added Test de-identification, in Settings and on the checks screen's De-identify line: it removes the name from a made-up sentence and answers Good, or Problem when the name is still there
 - Added Remove for the de-identification model in Settings, as the note models have
+- Fixed de-identifying leaving most names in after an emoji, a music note, a check mark, a soft hyphen or a Korean letter. Speech seldom turns into one of these, but if you shared de-identified text that has one, read it again (0.15.1)
+- Fixed de-identifying leaving part of a name or address in when two of the details it found overlapped (0.15.1)
+- Fixed the checks screen sometimes coming up over a recording, as after a late answer to the microphone question. Back there ended the recording without asking (0.15.1)
+- Added a reminder that muting the call does not mute your mic in Soapcap, before and during a session and in Help: use Pause instead (0.15.1)
 
 ## 0.14 (2026-10-27 – 2026-11-05)
 
