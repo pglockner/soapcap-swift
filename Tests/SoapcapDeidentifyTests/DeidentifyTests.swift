@@ -140,6 +140,21 @@ final class RepeatNamesTests: XCTestCase {
         let text = "Ms. O'Neil-Reyes (again O'Neil-Reyes)"
         XCTAssertEqual(RepeatNames.spans(in: text, found: [span(text, "O'Neil-Reyes", "LAST_NAME")]).count, 2)
     }
+
+    /// Or a barely found name would outrank whatever it overlaps.
+    func testARepeatIsOnlyAsSureAsTheFindingItRepeats() {
+        func redacted(_ text: String, _ found: [Span]) -> String {
+            Redactor.redact(text, SpanFilter.mergingOverlaps(found + RepeatNames.spans(in: text, found: found))).text
+        }
+        let address = "123 Oak Lane is near."
+        XCTAssertEqual(redacted(address, [span(address, "123 Oak", "STREET_ADDRESS", confidence: 0.99),
+                                          span(address, "Oak Lane", "FIRST_NAME", confidence: 0.51)]),
+                       "[STREET_ADDRESS_1] is near.")
+        // Found twice under two labels: the surer one goes for both.
+        let twice = "Jordan and Jordan."
+        let second = Span(twice.range(of: "Jordan", options: .backwards)!, "LAST_NAME", confidence: 0.6)
+        XCTAssertEqual(redacted(twice, [span(twice, "Jordan", "FIRST_NAME"), second]), "[FIRST_NAME_1] and [FIRST_NAME_1].")
+    }
 }
 
 /// The label handling soapcap's test/run.sh checks with stub helpers.
