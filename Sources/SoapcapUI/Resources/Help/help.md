@@ -16,7 +16,7 @@ The bar across the top says where a session is: **Record**, **Transcript**, **No
 
 - Use headphones if you can, and turn on Do Not Disturb. Without headphones, **Echo cancellation** keeps the call, as the Mac's own speakers play it, out of your side of the transcript.
 - **Start session** begins transcribing. Nothing is recorded: Soapcap listens, and what it hears becomes text. The last few lines heard from each side show at the foot of the window.
-- **Pause** stops listening and stops the clock; **Resume** carries on in the same session.
+- **Pause** stops listening and stops the clock; **Resume** carries on in the same session. Muting yourself in the call doesn't mute your microphone in Soapcap, so choose **Pause** before saying anything that shouldn't be in the transcript.
 - The session's time shows in the menu bar while it runs, where the call's window can't cover it. Its menu can pause and resume too.
 - A microphone that changes mid-session, such as AirPods connecting, is picked up.
 - **Stop** ends the session. A stopped session can't be taken up again.

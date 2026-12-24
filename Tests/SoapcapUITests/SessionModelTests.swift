@@ -957,6 +957,85 @@ final class SessionModelTests: XCTestCase {
         XCTAssertEqual(seen.did, ["ask microphone", "ask call audio", "open https://example.com"])
     }
 
+    /// macOS takes its time to ask about a permission, and so may the
+    /// person, who may have gone back and begun meanwhile. Checks put up over
+    /// a recording have a Back that ends it without asking.
+    func testALateAnswerToAPermissionQuestionLeavesTheSessionOnScreen() async {
+        var found = [Check("Microphone", .ok, "fine")]
+        var question: CheckedContinuation<Void, Never>?
+        var fixer = SessionModel.Fixer()
+        fixer.askForMicrophone = { await withCheckedContinuation { question = $0 } }
+        drafter.draftDelay = 2_000_000_000
+        let m = SessionModel(pasteboard: scratch, makeCapture: { FakeCapture(hello) }, settings: settings, drafting: drafter,
+                             deidentifying: deidentifier, fixer: fixer, checks: { found })
+
+        /// Asks, goes on as `meanwhile` says, and only then answers.
+        func answeredLate(_ place: String, after meanwhile: () async -> Void) async {
+            m.perform(.askForMicrophone)
+            await waitFor("the question") { question != nil }
+            await meanwhile()
+            let screen = m.phase, attention = !m.needsAttention
+            // The answer changes what the checks find, so it shows when it is in.
+            found = [Check("Microphone", attention ? .failed : .ok, "answered")]
+            question?.resume()
+            question = nil
+            await waitFor("the answer, \(place)") { m.needsAttention == attention }
+            XCTAssertEqual(m.phase, screen, place)
+        }
+
+        await answeredLate("recording") {
+            m.start()
+            await waitFor("recording") { m.phase == .recording }
+        }
+        await answeredLate("paused") { m.pause() }
+        await answeredLate("on the transcript") {
+            m.stop()
+            await waitFor("transcript") { m.phase == .transcript }
+        }
+        await answeredLate("drafting") {
+            m.draft()
+            await waitFor("the draft under way") { m.phase == .working("Drafting…") }
+        }
+        await answeredLate("on the note") { await waitFor("note") { m.phase == .note } }
+    }
+
+    /// Gathering the checks takes a moment, and a session begun in it would
+    /// have them put up over its recording.
+    func testNothingBeginsWhileTheChecksAreGathered() async {
+        let capture = FakeCapture(hello)
+        let found = [Check("Microphone", .ok, "fine")]
+        let m = SessionModel(pasteboard: scratch, makeCapture: { capture }, settings: settings, drafting: drafter, deidentifying: deidentifier,
+                             checks: { found })
+        m.diagnose()
+        XCTAssertEqual(m.phase, .working("Checking…"))
+        m.start()
+        await waitFor("checks") { m.phase == .checks(found) }
+        XCTAssertEqual(capture.calls, [])
+    }
+
+    /// Both permission questions can be answered within moments of each other,
+    /// and the look taken for the first can be the slower to come back.
+    func testTheLatestLookAtTheChecksWins() async {
+        let before = [Check("Microphone", .ok, "fine"), Check("Call audio", .failed, "off")]
+        let after = [Check("Microphone", .ok, "fine"), Check("Call audio", .ok, "fine")]
+        var looks: [CheckedContinuation<[Check], Never>] = []
+        var fixer = SessionModel.Fixer()
+        fixer.askForMicrophone = {}
+        fixer.askForCallAudio = {}
+        let m = SessionModel(pasteboard: scratch, makeCapture: { FakeCapture() }, settings: settings, drafting: drafter, deidentifying: deidentifier,
+                             fixer: fixer, checks: { await withCheckedContinuation { looks.append($0) } })
+        m.perform(.askForMicrophone)
+        await waitFor("the first look") { looks.count == 1 }
+        m.perform(.askForCallAudio)
+        await waitFor("the second look") { looks.count == 2 }
+        looks[1].resume(returning: after)
+        try? await Task.sleep(nanoseconds: 100_000_000)
+        looks[0].resume(returning: before)
+        try? await Task.sleep(nanoseconds: 100_000_000)
+        XCTAssertEqual(m.phase, .checks(after))
+        XCTAssertFalse(m.needsAttention)
+    }
+
     func testTheDeidentifyCheckFollowsTheModelFiles() {
         XCTAssertEqual(ModelSetup.check(state: .ready).status, .ok)
         XCTAssertEqual(ModelSetup.check(state: .missing).status, .warning)

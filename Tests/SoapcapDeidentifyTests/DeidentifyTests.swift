@@ -102,6 +102,17 @@ final class SpanFilterTests: XCTestCase {
         let pieces = SpanFilter.splitAtLineBreaks([span(text, "12 Elm\nStreet", "STREET_ADDRESS")], in: text)
         XCTAssertEqual(pieces.map { String(text[$0.range]) }, ["12 Elm", "Street"])
     }
+
+    func testAMergedSpanKeepsTheSurerLabelAndASpanInsideChangesNothing() {
+        let text = "call 555 201 4477 today"
+        func labels(_ first: String, _ a: Double, _ second: String, _ b: Double) -> String {
+            let spans = [span(text, first, "SSN", confidence: a), span(text, second, "PHONE_NUMBER", confidence: b)]
+            return Redactor.redact(text, SpanFilter.mergingOverlaps(spans)).text
+        }
+        XCTAssertEqual(labels("555 201", 0.6, "201 4477", 0.9), "call [PHONE_NUMBER_1] today")
+        XCTAssertEqual(labels("555 201", 0.9, "201 4477", 0.6), "call [SSN_1] today")
+        XCTAssertEqual(labels("201", 0.9, "555 201 4477", 0.7), "call [PHONE_NUMBER_1] today")
+    }
 }
 
 final class RepeatNamesTests: XCTestCase {
@@ -129,10 +140,35 @@ final class RepeatNamesTests: XCTestCase {
         let text = "Ms. O'Neil-Reyes (again O'Neil-Reyes)"
         XCTAssertEqual(RepeatNames.spans(in: text, found: [span(text, "O'Neil-Reyes", "LAST_NAME")]).count, 2)
     }
+
+    /// Or a barely found name would outrank whatever it overlaps.
+    func testARepeatIsOnlyAsSureAsTheFindingItRepeats() {
+        func redacted(_ text: String, _ found: [Span]) -> String {
+            Redactor.redact(text, SpanFilter.mergingOverlaps(found + RepeatNames.spans(in: text, found: found))).text
+        }
+        let address = "123 Oak Lane is near."
+        XCTAssertEqual(redacted(address, [span(address, "123 Oak", "STREET_ADDRESS", confidence: 0.99),
+                                          span(address, "Oak Lane", "FIRST_NAME", confidence: 0.51)]),
+                       "[STREET_ADDRESS_1] is near.")
+        // Found twice under two labels: the surer one goes for both.
+        let twice = "Jordan and Jordan."
+        let second = Span(twice.range(of: "Jordan", options: .backwards)!, "LAST_NAME", confidence: 0.6)
+        XCTAssertEqual(redacted(twice, [span(twice, "Jordan", "FIRST_NAME"), second]), "[FIRST_NAME_1] and [FIRST_NAME_1].")
+    }
 }
 
 /// The label handling soapcap's test/run.sh checks with stub helpers.
 final class DeidentifierTests: XCTestCase {
+    /// Two findings can run into each other: the two passes see a name
+    /// differently, or a rule stops where the model goes on. The second was
+    /// dropped, and what only it covered stayed in.
+    func testOfTwoFindingsThatOverlapNeitherEndIsLeftIn() async throws {
+        let detector = ScriptedDetector(pieces: [("Ana Maria", "FIRST_NAME"), ("Maria Lopez", "LAST_NAME"), ("3rd, 1984", "DATE")])
+        let result = try await Deidentifier(detector: detector)
+            .deidentify("Client: Ana Maria Lopez was born March 3rd, 1984.", kind: .transcript)
+        XCTAssertEqual(result.text, "Client: [FIRST_NAME_1] was born [DATE_1].")
+    }
+
     func testSpeakerLabelsAreNeverSentToTheDetectorOrReplaced() async throws {
         let seen = Seen()
         let detector = ScriptedDetector(pieces: [("Sarah", "FIRST_NAME"), ("Camila", "FIRST_NAME")]) { seen.text = $0 }

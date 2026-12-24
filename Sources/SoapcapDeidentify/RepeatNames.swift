@@ -9,18 +9,21 @@ public enum RepeatNames {
 
     /// A name tagged once is replaced everywhere it appears as a whole word.
     /// The model misses an occasional repeat ("the Sam dinner"), and one
-    /// missed mention undoes the rest.
+    /// missed mention undoes the rest. A repeat has the label and the
+    /// sureness of the surest finding of those words.
     public static func spans(in text: String, found: [Span]) -> [Span] {
         let names = Set(found.filter { followed.contains($0.label) }.map { text[$0.range] })
-        var labelFor: [Substring: String] = [:]
+        var surest: [Substring: Span] = [:]
         var order: [Substring] = []
         for span in found where names.contains(text[span.range]) {
-            if labelFor.updateValue(span.label, forKey: text[span.range]) == nil { order.append(text[span.range]) }
+            let name = text[span.range]
+            if surest[name] == nil { order.append(name) }
+            if span.confidence > surest[name]?.confidence ?? -1 { surest[name] = span }
         }
         return order.flatMap { name -> [Span] in
             let pattern = #"(?<!\w)"# + NSRegularExpression.escapedPattern(for: String(name)) + #"(?!\w)"#
-            guard let regex = try? NSRegularExpression(pattern: pattern) else { return [] }
-            return Rules.matches(of: regex, in: text).map { Span($0, labelFor[name]!) }
+            guard let regex = try? NSRegularExpression(pattern: pattern), let from = surest[name] else { return [] }
+            return Rules.matches(of: regex, in: text).map { Span($0, from.label, confidence: from.confidence) }
         }
     }
 }

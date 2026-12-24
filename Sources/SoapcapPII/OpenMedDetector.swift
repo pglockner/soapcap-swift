@@ -1,6 +1,7 @@
 import Foundation
 import OpenMedKit
 import SoapcapDeidentify
+import Tokenizers
 
 /// OpenMed's on-device PII model, loaded from a folder that holds its
 /// weights and tokenizer. It never uses the network.
@@ -28,7 +29,7 @@ public actor OpenMedDetector: PIIDetector {
 
     private let directory: URL
     private let windows: [Window]
-    private var model: OpenMed?
+    private var model: (pii: OpenMed, tokenizer: any Tokenizer)?
 
     public init(directory: URL = ModelFiles.directory, windows: [Window] = OpenMedDetector.windows) {
         self.directory = directory
@@ -36,25 +37,47 @@ public actor OpenMedDetector: PIIDetector {
     }
 
     public func spans(in text: String) async throws -> [Span] {
-        let model = try loaded()
+        let model = try await loaded()
         let windows = windows
-        return try windows.flatMap { window in
-            try model.extractPIIChunked(text, confidenceThreshold: Self.confidence,
-                                        chunkTokenLimit: window.limit, tokenOverlap: window.overlap)
-        }.compactMap { entity in
-            // Offsets are Unicode scalars; a span must not split a character.
-            guard let whole = entity.snappedToGraphemeBoundaries(in: text), let range = whole.range(in: text) else { return nil }
-            return Span(range, Policy.canonicalLabel(for: whole.label), confidence: Double(whole.confidence))
+        return try Self.spans(in: text, tokens: { model.tokenizer.tokenize(text: $0) }) { read in
+            try windows.flatMap { window in
+                try model.pii.extractPIIChunked(read, confidenceThreshold: Self.confidence,
+                                                chunkTokenLimit: window.limit, tokenOverlap: window.overlap)
+            }
         }
+    }
+
+    /// What one reading of `text` gives: `find` reads a copy the tokenizer
+    /// can follow, and its findings are placed in the text as written.
+    static func spans(in text: String, tokens: (String) -> [String],
+                      find: (String) throws -> [EntityPrediction]) throws -> [Span] {
+        let read = Legible.copy(of: text, tokens: tokens)
+        return try find(read).map { try span($0, in: text) } + Legible.addresses(in: text, copiedAs: read)
+    }
+
+    /// Where a finding stands in `text`. One that is empty or lies past the
+    /// end has lost its place, and then none of the model's work can be
+    /// trusted to be where it says.
+    static func span(_ entity: EntityPrediction, in text: String) throws -> Span {
+        // Offsets are Unicode scalars; a span must not split a character.
+        guard entity.start >= 0, entity.start < entity.end, entity.end <= text.unicodeScalars.count,
+              let whole = entity.snappedToGraphemeBoundaries(in: text), let range = whole.range(in: text)
+        else { throw UnplacedFinding() }
+        return Span(range, Policy.canonicalLabel(for: whole.label), confidence: Double(whole.confidence))
     }
 
     /// The model, loaded on first use. Its files are checked first, so a
     /// copy that changed since it was installed is never loaded.
-    private func loaded() throws -> OpenMed {
+    private func loaded() async throws -> (pii: OpenMed, tokenizer: any Tokenizer) {
         if let model { return model }
         try ModelFiles.verify(in: directory)
-        let fresh = try OpenMed(backend: .mlx(modelDirectoryURL: directory), allowNetworkAccess: false)
+        let tokenizer = try await AutoTokenizer.from(modelFolder: directory)
+        let fresh = (try OpenMed(backend: .mlx(modelDirectoryURL: directory), allowNetworkAccess: false), tokenizer)
         model = fresh
         return fresh
     }
+}
+
+struct UnplacedFinding: LocalizedError {
+    var errorDescription: String? { "The de-identification model lost its place in the text, so its work was not used." }
 }

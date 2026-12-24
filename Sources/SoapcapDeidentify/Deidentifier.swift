@@ -37,12 +37,12 @@ public struct Deidentifier: Sendable {
         if !body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             spans = SpanFilter.usable(try await detector.spans(in: body), in: body) + Rules.spans(in: body)
             spans += RepeatNames.spans(in: body, found: spans)
-            spans = SpanFilter.splitAtLineBreaks(spans, in: body)
+            spans = SpanFilter.mergingOverlaps(SpanFilter.splitAtLineBreaks(spans, in: body))
         }
         let (redacted, summary) = Redactor.redact(body, spans)
         guard let joined = labeled.rejoined(with: redacted) else { throw DeidentifyError.lineCountChanged }
-        // The spans the redactor kept: a name inside a longer span wasn't replaced as a name.
-        let namesFound = SpanFilter.removingOverlaps(spans).contains { Self.nameLabels.contains($0.label) }
+        // Of the merged spans: a name inside a longer one wasn't replaced as a name.
+        let namesFound = spans.contains { Self.nameLabels.contains($0.label) }
         return Deidentified(text: joined, summary: summary, namesFound: namesFound)
     }
 
