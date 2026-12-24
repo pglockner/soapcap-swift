@@ -988,9 +988,11 @@ final class SessionModelTests: XCTestCase {
             await waitFor("recording") { m.phase == .recording }
         }
         await answeredLate("paused") { m.pause() }
-        await answeredLate("drafting") {
+        await answeredLate("on the transcript") {
             m.stop()
             await waitFor("transcript") { m.phase == .transcript }
+        }
+        await answeredLate("drafting") {
             m.draft()
             await waitFor("the draft under way") { m.phase == .working("Drafting…") }
         }
@@ -1009,6 +1011,29 @@ final class SessionModelTests: XCTestCase {
         m.start()
         await waitFor("checks") { m.phase == .checks(found) }
         XCTAssertEqual(capture.calls, [])
+    }
+
+    /// Both permission questions can be answered within moments of each other,
+    /// and the look taken for the first can be the slower to come back.
+    func testTheLatestLookAtTheChecksWins() async {
+        let before = [Check("Microphone", .ok, "fine"), Check("Call audio", .failed, "off")]
+        let after = [Check("Microphone", .ok, "fine"), Check("Call audio", .ok, "fine")]
+        var looks: [CheckedContinuation<[Check], Never>] = []
+        var fixer = SessionModel.Fixer()
+        fixer.askForMicrophone = {}
+        fixer.askForCallAudio = {}
+        let m = SessionModel(pasteboard: scratch, makeCapture: { FakeCapture() }, settings: settings, drafting: drafter, deidentifying: deidentifier,
+                             fixer: fixer, checks: { await withCheckedContinuation { looks.append($0) } })
+        m.perform(.askForMicrophone)
+        await waitFor("the first look") { looks.count == 1 }
+        m.perform(.askForCallAudio)
+        await waitFor("the second look") { looks.count == 2 }
+        looks[1].resume(returning: after)
+        try? await Task.sleep(nanoseconds: 100_000_000)
+        looks[0].resume(returning: before)
+        try? await Task.sleep(nanoseconds: 100_000_000)
+        XCTAssertEqual(m.phase, .checks(after))
+        XCTAssertFalse(m.needsAttention)
     }
 
     func testTheDeidentifyCheckFollowsTheModelFiles() {
